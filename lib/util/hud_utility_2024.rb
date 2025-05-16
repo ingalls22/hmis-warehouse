@@ -824,4 +824,14 @@ module HudUtility2024
       '65+' => 65..Float::INFINITY,
     }
   end
+
+  # generate options for select2 input
+  def options_for_select2(list_hash_name, include_code: true)
+    HudUtility2024.send(:list_hash_name).map do |code, label|
+      [
+        include_code ? "#{label} (#{code})" : label,
+        code,
+      ]
+    end
+  end
 end

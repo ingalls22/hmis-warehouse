@@ -104,10 +104,29 @@ class Hmis::Hud::Project < Hmis::Hud::Base
     joins(:funders).where(f_t[:funder].in(funders))
   end
 
+  scope :with_active_funders_on_date, ->(funders:, date: Date.current) do
+    joins(:funders).merge(Hmis::Hud::Funder.open_on_date(date).where(f_t[:funder].in(funders)))
+  end
+
   scope :open_on_date, ->(date = Date.current) do
     on_or_after_start = p_t[:operating_start_date].lteq(date)
     on_or_before_end = p_t[:operating_end_date].eq(nil).or(p_t[:operating_end_date].gteq(date))
     where(on_or_after_start.and(on_or_before_end))
+  end
+
+  # projects that have an active HMIS Participation record indicating the specified HMISParticipationType on date
+  scope :with_hmis_participation_type_on_date, ->(participation_types:, date: Date.current) do
+    joins(:hmis_participations).merge(Hmis::Hud::HmisParticipation.active_on_date(date).where(hmis_participation_type: participation_types))
+  end
+
+  # projects that have an active HMIS Participation record indicating HMISParticipationType:1 on date
+  scope :hmis_participating_on_date, ->(date = Date.current) do
+    with_hmis_participation_type_on_date(participation_type: 1, date: date)
+  end
+
+  # projects that have an active CE Participation record indicating AccessPoint:1 on date
+  scope :ce_access_point_on_date, ->(date = Date.current) do
+    joins(:ce_participations).merge(Hmis::Hud::CeParticipation.active_on_date(date).ce_access_point)
   end
 
   scope :closed_on_date, ->(date = Date.current) do

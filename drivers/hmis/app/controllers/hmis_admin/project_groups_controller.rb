@@ -99,11 +99,15 @@ module HmisAdmin
     def edit_project_group_params
       permitted_criteria_params = [
         :all_projects_in_data_source,
-        # :project_status,
+        :project_status,
         {
           project_ids: [],
           organization_ids: [],
+          funder_ids: [],
           project_type_numbers: [],
+          hmis_participation_types: [],
+          project_group_ids: [],
+          coc_codes: [],
         },
       ]
 

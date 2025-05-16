@@ -59,4 +59,14 @@ class Hmis::Hud::Funder < Hmis::Hud::Base
     end_date.nil? || end_date >= date
   end
   alias_method :active?, :active_on?
+
+  # for use in rails views
+  def self.options_for_select
+    HudUtility2024.funding_sources.map do |code, label|
+      [
+        "#{label} (#{code})",
+        code,
+      ]
+    end
+  end
 end

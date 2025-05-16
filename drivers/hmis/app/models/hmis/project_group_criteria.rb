@@ -16,33 +16,35 @@ module Hmis
     # Source data source for this project filter. ProjectGroupCriteria filter cannot be used across multiple data sources.
     attribute :data_source_id, Integer, default: nil
 
-    # Attributes for filtering
+    # ---- project scope attributes (additive) ------
     attribute :project_ids, Array, default: []
     attribute :organization_ids, Array, default: []
     attribute :all_projects_in_data_source, Boolean, default: false
     attribute :project_type_numbers, Array, default: []
-    # TODO: add more filtering capabilities:
-    # attribute :hmis_participation_status, Integer, default: nil
-    # attribute :ce_participation_access_point, Boolean, default: nil
-    # attribute :funder_ids, Array, default: []
-    # attribute :coc_codes, Array, default: []
     # attribute :project_group_ids, Array, default: []
+    # Consider adding criteria to include projects by CoC code
     # attribute :coc_codes, Array, default: []
-    # attribute :project_status, String, default: 'all'
 
-    # Allowed attributes for validation and updates
+    # ---- project scope limit attributes ------
+    attribute :project_status, String, default: nil # limit to open or closed projects
+    attribute :hmis_participation_types, Array, default: nil # limit to projects with this HMIS participation type
+    attribute :funder_ids, Array, default: [] # limit to projects with these active Funders
+    # Consider adding limit for CE Participation (access point, receives referrals, direct services, etc). 
+    # attribute :ce_participation_access_point, [], default: nil
+
     ALLOWED_ATTRIBUTES = [
       :project_ids,
       :organization_ids,
       :all_projects_in_data_source,
       :project_type_numbers,
-      # :hmis_participation_status,
-      # :project_status,
+      :project_status,
+      :hmis_participation_types,
+      :funder_ids,
     ].freeze
 
     # Validations
-    # validates :hmis_participation_status, inclusion: { in: [0, 1, 2], allow_nil: true, message: 'must be 0, 1, or 2' }
-    # validates :project_status, inclusion: { in: ['open', 'closed', 'all'], allow_nil: true, message: "must be 'open', 'closed', or 'all'" }
+    # validates :hmis_participation_types, inclusion: { in: [0, 1, 2], allow_nil: true, message: 'must be 0, 1, or 2' }
+    validates :project_status, inclusion: { in: ['open', 'closed'], allow_nil: true }
 
     # Initialize with a hash or JSON blob
     def initialize(input = {}, data_source_id:)
@@ -82,7 +84,19 @@ module Hmis
       ids << organization_scope.joins(:projects).where(id: organization_ids).pluck(p_t[:id]) if organization_ids.any?
       ids << project_scope.where(project_type: project_type_numbers).pluck(:id) if project_type_numbers.any?
       ids << data_source.projects.pluck(p_t[:id]) if all_projects_in_data_source
-      ids.flatten.uniq
+
+      # Limit by Project open/closed status
+      scope = Hmis::Hud::Project.where(id: ids.flatten)
+      scope = scope.open_on_date if project_status == 'open'
+      scope = scope.closed_on_date if project_status == 'closed'
+
+      # Limit by active funders
+      scope = scope.with_active_funders_on_date(funders: funder_ids) if funder_ids.any?
+
+      # Limit by HMIS Participation Type
+      scope = scope.with_hmis_participation_type_on_date(participation_types: hmis_participation_types) if hmis_participation_types.any?
+
+      scope.map(&:id)
     end
 
     # Describe criteria as HTML
@@ -108,13 +122,31 @@ module Hmis
 
       # Add Project Types
       if project_type_numbers.any?
-        project_type_names = project_type_numbers.uniq.map { |pt| HudUtility2024.project_type(pt.to_i) }
-        criteria << { label: 'Project Types', values: project_type_names }
+        labels = project_type_numbers.uniq.map { |pt| HudUtility2024.project_type(pt.to_i) }
+        criteria << { label: 'Project Types', values: labels }
+      end
+
+      # Add Funder limit
+      if funder_ids.any?
+        labels = funder_ids.uniq.map { |pt| HudUtility2024.funding_source(pt.to_i) }
+        criteria << { label: 'Active Funders Limit', values: labels }
+      end
+
+      # Add HMIS Participation limit
+      if hmis_participation_types.any?
+        labels = hmis_participation_types.uniq.map { |pt| HudUtility2024.hmis_participation_type(pt.to_i) }
+        criteria << { label: 'HMIS Participation Type Limit', values: labels }
+      end
+
+      # Add Open/Closed limit
+      if project_status.present?
+        status_label = project_status == 'open' ? 'Open Projects Only' : 'Closed Projects Only'
+        criteria << { label: 'Project Status Limit', values: [status_label] }
       end
 
       # Generate HTML. This is based on Filter::FilterBase#describe_criteria_as_html
       criteria_inner = criteria.map do |criterion|
-        wrapper_classes = ['report-parameters__parameter', 'd-flex']
+        wrapper_classes = ['report-parameters__parameter', 'd-flex', 'flex-column']
         label_text = "#{criterion[:label]}:"
         values = criterion[:values]
 
