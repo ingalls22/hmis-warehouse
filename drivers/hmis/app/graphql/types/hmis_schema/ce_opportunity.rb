@@ -79,6 +79,8 @@ module Types
       object.created_at
     end
 
+    # These should be resolved on the Resource, not the Opportunity. You should be able to view/manage
+    # the eligibility requirements on a Resource even if it's not currently available.
     def eligibility_requirements
       # not to be used in batch
       Hmis::Ce::Match::Rule.eligibility_requirement.for_opportunity(object)

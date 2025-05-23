@@ -27,9 +27,12 @@ module Types
     field :delete_hmis_participation, mutation: Mutations::DeleteHmisParticipation
     field :delete_ce_participation, mutation: Mutations::DeleteCeParticipation
 
+    # these should be CRUD on Resources now
     field :create_units, mutation: Mutations::CreateUnits
     field :update_units, mutation: Mutations::UpdateUnits
     field :delete_units, mutation: Mutations::DeleteUnits
+
+    # add mutations for ResourceGroup CRUD
 
     field :delete_service, mutation: Mutations::DeleteService
     field :bulk_assign_service, mutation: Mutations::BulkAssignService
@@ -98,6 +101,7 @@ module Types
     field :assign_referral_participants, mutation: Mutations::Ce::AssignReferralParticipants
 
     # CE Unit management
+    # these should be marking Resources as available/unavailable
     field :mark_units_available, mutation: Mutations::Ce::MarkUnitsAvailable
     field :mark_units_unavailable, mutation: Mutations::Ce::MarkUnitsUnavailable
   end

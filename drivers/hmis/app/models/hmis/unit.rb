@@ -25,6 +25,7 @@ class Hmis::Unit < Hmis::HmisBase
   has_many :active_unit_occupancies, -> { active }, class_name: 'Hmis::UnitOccupancy', inverse_of: :unit
   has_many :current_occupants, through: :active_unit_occupancies, class_name: 'Hmis::Hud::Enrollment', source: :enrollment
 
+  # TODO remove opportunities and referrals from this model. opportunity will be tied to the resource going forward
   # A unit may have many historical opportunities (which represent past times when this unit was available and then filled)...
   has_many :opportunities, as: :owner, class_name: 'Hmis::Ce::Opportunity', inverse_of: :owner, dependent: :destroy
   # ...but it only has one "latest" opportunity, which could be either:
