@@ -85,51 +85,60 @@ RSpec.describe Hmis::Ce::Match::CandidatePoolBuilder do
       end
     end
 
-    context 'with opportunity backfilling' do
-      let!(:unit) { create(:hmis_unit, project: project) }
-      let!(:opportunity_without_pool) { create(:hmis_ce_opportunity, unit: unit, candidate_pool: nil) }
-      let(:unit_group) { unit.unit_group }
+    context 'with assignment_rules sync' do
+      let!(:unit_group) { create(:hmis_unit_group, project: project) }
+      let!(:unit) { create(:hmis_unit, project: project, unit_group: unit_group) }
 
-      it 'backfills the pool and rules for opportunities missing them' do
-        [
-          create(:hmis_ce_eligibility_requirement, owner: unit_group, expression: 'a = 1'),
-          create(:hmis_ce_priority_scheme, owner: unit_group, expression: 'score_a'),
-        ]
-
-        described_class.call
-        opportunity_without_pool.reload
-
-        expect(opportunity_without_pool.candidate_pool_id).to eq(unit_group.reload.candidate_pool_id)
-
-        # The `assignment_rules` attribute stores a serialized snapshot of the rules.
-        # We need to compare the essential parts of these stored rules.
-        actual_rules = opportunity_without_pool.assignment_rules.map { |r| r.slice('rule_type', 'expression') }
-        expected_rules = [{ 'rule_type' => 'eligibility_requirement', 'expression' => 'a = 1' }, { 'rule_type' => 'priority_scheme', 'expression' => 'score_a' }]
-
-        expect(actual_rules).to contain_exactly(*expected_rules)
-      end
-    end
-
-    context 'with stale tracking' do
-      let!(:unit) { create(:hmis_unit, project: project) }
-      let!(:opportunity) { create(:hmis_ce_opportunity, unit: unit) }
-      let(:unit_group) { unit.unit_group }
-
-      it 'marks opportunity as stale when unit group pool changes and marks as clean when unit group pool reverts' do
-        rule = create(:hmis_ce_eligibility_requirement, owner: unit_group, expression: 'a = 1')
+      before do
+        create(:hmis_ce_eligibility_requirement, owner: unit_group, expression: 'a = 1')
         create(:hmis_ce_priority_scheme, owner: unit_group, expression: 'score_a')
+        described_class.call
+        unit_group.reload
+      end
+
+      it 'updates active opportunity assignment_rules to current unit group rules when builder runs' do
+        opportunity = create(:hmis_ce_opportunity, unit: unit, status: :open, assignment_rules: [])
+        expect(opportunity.assignment_rules).to eq([])
 
         described_class.call
-        expect(opportunity.reload.candidate_pool).to be_present
-        expect(opportunity.reload.stale).to be_falsey
+        opportunity.reload
 
-        # Make the opportunity stale
-        rule.update!(expression: 'a = 2')
-        expect { described_class.call }.to change { opportunity.reload.stale }.from(false).to(true)
+        expected_rules = Hmis::Ce::Match::UnitGroupRuleResolver.new.rules_for_unit_group(unit_group).map(&:attributes)
+        expect(opportunity.assignment_rules.length).to eq(expected_rules.length)
+        expect(opportunity.assignment_rules.map { |r| r['expression'] }.sort).to eq(expected_rules.map { |r| r['expression'] }.sort)
+      end
 
-        # reverting the unit group to its original pool
-        rule.update!(expression: 'a = 1')
-        expect { described_class.call }.to change { opportunity.reload.stale }.from(true).to(false)
+      it 'updates assignment_rules when unit group rules change' do
+        opportunity = create(:hmis_ce_opportunity, unit: unit, status: :open)
+        opportunity.update!(assignment_rules: [{ 'id' => 999, 'expression' => 'old_rule', 'rule_type' => 'eligibility_requirement' }])
+
+        described_class.call
+        opportunity.reload
+
+        expected_expressions = Hmis::Ce::Match::UnitGroupRuleResolver.new.rules_for_unit_group(unit_group).map(&:expression)
+        expect(opportunity.assignment_rules.map { |r| r['expression'] }).to match_array(expected_expressions)
+      end
+
+      it 'does not update closed opportunities' do
+        opportunity = create(:hmis_ce_opportunity, unit: unit, status: :closed, assignment_rules: [{ 'id' => 1, 'expression' => 'frozen_rule', 'rule_type' => 'eligibility_requirement' }])
+        frozen_expression = opportunity.assignment_rules.first['expression']
+
+        create(:hmis_ce_eligibility_requirement, owner: unit_group, expression: 'new_rule = 1')
+        described_class.call
+        opportunity.reload
+
+        expect(opportunity.assignment_rules.first['expression']).to eq(frozen_expression)
+      end
+
+      it 'does not update locked opportunities' do
+        opportunity = create(:hmis_ce_opportunity, unit: unit, status: :locked, assignment_rules: [{ 'id' => 1, 'expression' => 'frozen_for_referral', 'rule_type' => 'eligibility_requirement' }])
+        frozen_expression = opportunity.assignment_rules.first['expression']
+
+        create(:hmis_ce_eligibility_requirement, owner: unit_group, expression: 'new_rule = 1')
+        described_class.call
+        opportunity.reload
+
+        expect(opportunity.assignment_rules.first['expression']).to eq(frozen_expression)
       end
     end
 
@@ -178,10 +187,10 @@ RSpec.describe Hmis::Ce::Match::CandidatePoolBuilder do
         expect(unit_group.reload.candidate_pool_id).to be_nil
       end
 
-      it 'does not backfill opportunities from closed projects' do
+      it 'opportunity derives pool from unit group (nil when unit group has no pool)' do
         described_class.call
         opportunity.reload
-        expect(opportunity.candidate_pool_id).to be_nil
+        expect(opportunity.candidate_pool).to be_nil
       end
 
       it 'excludes closed projects even when scoped to specific unit groups' do

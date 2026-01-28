@@ -25,6 +25,7 @@ class Hmis::Unit < Hmis::HmisBase
 
   belongs_to :project, class_name: 'Hmis::Hud::Project'
   belongs_to :unit_group, class_name: 'Hmis::UnitGroup', optional: true, inverse_of: :units, foreign_key: :hmis_unit_group_id
+  has_one :candidate_pool, class_name: 'Hmis::Ce::Match::CandidatePool', through: :unit_group
 
   # Descriptive "type" of this unit (e.g. "3 Bed Room", "Case Management", "Mass Shelter Single")
   belongs_to :unit_type, class_name: 'Hmis::UnitType', optional: true
@@ -165,6 +166,7 @@ class Hmis::Unit < Hmis::HmisBase
   end
 
   # Build an unsaved CE Opportunity for this unit
+  # Store the eligibility/priority rules that were in effect when the opportunity was created
   def build_ce_opportunity(rule_resolver: Hmis::Ce::Match::UnitGroupRuleResolver.new, created_by: nil)
     raise 'Unit already has an active opportunity' if latest_opportunity&.active?
     raise 'Unit must be in a Unit Group to build CE opportunity' unless unit_group
@@ -178,13 +180,6 @@ class Hmis::Unit < Hmis::HmisBase
     opportunities.build(
       project: project,
       name: opportunity_name,
-      # The unit group may or may not have a candidate_pool_id.
-      # - Unit groups in projects supporting waitlist-based referrals will have an associated candidate pool, once processing has run.
-      #   This includes unit groups that *don't* support waitlist-based referrals because they only have a Direct Referral Workflow Template.
-      # - Unit groups in projects only supporting direct referrals typically do not have an associated candidate pool,
-      #   but they may have one left over if they used to support waitlists.
-      # TODO(#8555) - update comment if this behavior changes
-      candidate_pool_id: unit_group.candidate_pool_id,
       assignment_rules: rules.map(&:attributes),
       created_by: created_by,
     )

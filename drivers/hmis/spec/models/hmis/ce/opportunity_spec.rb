@@ -3,42 +3,20 @@
 require 'rails_helper'
 
 RSpec.describe Hmis::Ce::Opportunity do
-  describe 'validations' do
-    describe 'candidate pool stability' do
-      let!(:pool1) { create(:hmis_ce_match_candidate_pool) }
-      let!(:pool2) { create(:hmis_ce_match_candidate_pool) }
+  describe '#candidate_pool' do
+    it 'returns the candidate pool from the opportunity\'s unit\'s unit group' do
+      unit_group = create(:hmis_unit_group, candidate_pool: create(:hmis_ce_match_candidate_pool))
+      unit = create(:hmis_unit, unit_group: unit_group)
+      opportunity = create(:hmis_ce_opportunity, unit: unit)
 
-      context 'when opportunity already has a candidate pool' do
-        let(:opportunity) { create(:hmis_ce_opportunity, candidate_pool: pool1) }
+      expect(opportunity.candidate_pool).to eq(unit_group.candidate_pool)
+    end
 
-        it 'prevents changing to a different pool' do
-          opportunity.candidate_pool = pool2
+    it 'returns nil when unit has no unit group' do
+      unit = create(:hmis_unit, unit_group: nil)
+      opportunity = create(:hmis_ce_opportunity, unit: unit)
 
-          expect(opportunity).not_to be_valid
-          expect(opportunity.errors[:candidate_pool_id]).to include('cannot be changed after initial assignment')
-        end
-
-        it 'allows updating other attributes' do
-          opportunity.name = 'Updated Name'
-
-          expect(opportunity).to be_valid
-        end
-      end
-
-      context 'when opportunity has no candidate pool' do
-        it 'allows setting initial candidate pool on new records' do
-          opportunity = build(:hmis_ce_opportunity, candidate_pool: pool1)
-
-          expect(opportunity).to be_valid
-        end
-
-        it 'allows setting candidate pool on existing records' do
-          opportunity = create(:hmis_ce_opportunity, candidate_pool: nil)
-
-          opportunity.candidate_pool = pool1
-          expect(opportunity).to be_valid
-        end
-      end
+      expect(opportunity.candidate_pool).to be_nil
     end
   end
 end

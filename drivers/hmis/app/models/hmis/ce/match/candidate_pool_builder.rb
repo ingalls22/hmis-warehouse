@@ -8,13 +8,13 @@
 # 1. Creates Candidate Pools for all unique rule sets derived from Unit Groups.
 # 2. Associates Unit Groups with their corresponding Candidate Pool.
 # 3. Marks newly created or all pools as "dirty" to trigger reprocessing.
-# 4. Backfills `candidate_pool_id` for any `Opportunity` records that are missing it.
-# 5. Updates stale flags for Opportunities when their pool differs from their unit group's pool.
-# 6. Cleans up orphaned pools that are no longer referenced by Unit Groups or Opportunities
+# 4. Syncs assignment_rules on active Opportunities to the current rules from their unit group's pool.
+# 5. Cleans up orphaned pools that are no longer referenced by Unit Groups
 #    after a configurable grace period.
 #
 # Semantics and concurrency notes:
-# - Do not move existing opportunities between pools on rule change; mark as `stale` instead.
+# - Opportunity's pool is always derived from unit → unit_group → candidate_pool (not stored on opportunity).
+# - assignment_rules on opportunities are kept in sync with the unit group's current rules when the builder runs.
 # - A `nil` key represents the default case where no specific rules apply; do not create a pool for this key.
 #   UnitGroups with a `nil` key will have `candidate_pool_id = NULL`.
 # - Bulk creation relies on a DB unique index over (priority_expressions, requirement_expression) and is idempotent.
@@ -43,8 +43,7 @@ module Hmis::Ce::Match
         Hmis::Ce::Match::CandidatePool.where(id: created_pool_ids).mark_all_dirty
       end
 
-      backfill_opportunities_without_pools!
-      update_stale_flags!
+      sync_opportunity_assignment_rules!
       cleanup_orphan_pools
 
       log_info(
@@ -62,19 +61,21 @@ module Hmis::Ce::Match
 
     private
 
-    # Normally the pool will be set by the mutation when the opportunity is created.
-    def backfill_opportunities_without_pools!
+    # Keep assignment_rules on open opportunities in sync with the current rules from their unit group.
+    # Locked (referral in progress) and closed opportunities are not updated.
+    def sync_opportunity_assignment_rules!
       scope = Hmis::Ce::Opportunity.
-        where(candidate_pool_id: nil).
-        joins(unit: :unit_group).
-        where(arel.ug_t[:candidate_pool_id].not_eq(nil))
+        receiving_referrals.
+        joins(unit: :unit_group)
       scope.preload(unit: :unit_group).find_each do |opportunity|
         unit_group = opportunity.unit.unit_group
-        log_info("backfilling pool #{unit_group.candidate_pool_id} for opportunity #{opportunity.id}")
-        opportunity.update!(
-          candidate_pool_id: unit_group.candidate_pool_id,
-          assignment_rules: @rule_resolver.rules_for_unit_group(unit_group).map(&:attributes),
-        )
+        next if unit_group.nil?
+
+        current_rules = @rule_resolver.rules_for_unit_group(unit_group).map(&:attributes)
+        next if opportunity.assignment_rules == current_rules
+
+        opportunity.update!(assignment_rules: current_rules)
+        log_info("synced assignment_rules for opportunity #{opportunity.id}")
       end
     end
 
@@ -117,21 +118,6 @@ module Hmis::Ce::Match
       end
 
       [created_ids, updated_count]
-    end
-
-    def update_stale_flags!
-      op_scope = Hmis::Ce::Opportunity.where.not(candidate_pool_id: nil).joins(unit: :unit_group)
-
-      # Mark opportunities as stale if their pool no longer matches their unit group's pool
-      op_scope.
-        where(arel.opp_t[:candidate_pool_id].not_eq(arel.ug_t[:candidate_pool_id])).
-        update_all(stale: true)
-
-      # Un-mark opportunities that are currently stale but are now in the correct pool
-      # (e.g., if rules were changed and then changed back)
-      op_scope.
-        where(arel.opp_t[:candidate_pool_id].eq(arel.ug_t[:candidate_pool_id])).
-        update_all(stale: false)
     end
 
     def now

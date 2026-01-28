@@ -12,12 +12,12 @@ RSpec.describe Hmis::GraphqlController, type: :request do
     hmis_login(user)
   end
 
-  # Basic setup
+  # Basic setup (opportunity's pool is derived from unit → unit_group)
   let!(:project) { create :hmis_hud_project, data_source: ds1, user: u1, project_type: 1 }
   let!(:candidate_pool) { create :hmis_ce_match_candidate_pool }
-  let!(:unit_group) { create(:hmis_unit_group, project: project, workflow_template: create(:hmis_workflow_definition_template, data_source: ds1)) }
+  let!(:unit_group) { create(:hmis_unit_group, project: project, workflow_template: create(:hmis_workflow_definition_template, data_source: ds1), candidate_pool: candidate_pool) }
   let!(:unit) { create(:hmis_unit, project: project, unit_group: unit_group) }
-  let!(:opportunity) { create :hmis_ce_opportunity, candidate_pool: candidate_pool, unit: unit }
+  let!(:opportunity) { create :hmis_ce_opportunity, unit: unit }
 
   let!(:access_control) { create_access_control(hmis_user, project, with_permission: [:can_view_project, :can_view_units, :can_view_prioritized_client_lists, :can_view_referrals]) }
 
@@ -79,7 +79,8 @@ RSpec.describe Hmis::GraphqlController, type: :request do
     end
 
     context 'when the unit has rules' do
-      let!(:opportunity) { create :hmis_ce_opportunity, candidate_pool: nil, unit: unit }
+      before { unit_group.update!(candidate_pool_id: nil) }
+      let!(:opportunity) { create :hmis_ce_opportunity, unit: unit }
       let!(:rule1) { create(:hmis_ce_eligibility_requirement, owner: unit.unit_group) }
       let!(:rule2) { create(:hmis_ce_eligibility_requirement, owner: project) }
       let!(:rule3) { create(:hmis_ce_eligibility_requirement, owner: project.organization, applicability_config: { project_types: [project.project_type] }) }
@@ -125,7 +126,7 @@ RSpec.describe Hmis::GraphqlController, type: :request do
 
     describe 'querying for staleness' do
       context 'when the opportunity is not stale' do
-        let!(:opportunity) { create :hmis_ce_opportunity, candidate_pool: nil, unit: unit }
+        let!(:opportunity) { create :hmis_ce_opportunity, unit: unit }
 
         it 'returns opportunity with stale = false' do
           response, result = post_graphql(**variables) { query }
@@ -137,7 +138,7 @@ RSpec.describe Hmis::GraphqlController, type: :request do
       end
 
       context 'when the opportunity is stale' do
-        let!(:opportunity) { create :hmis_ce_opportunity, candidate_pool: nil, unit: unit, stale: true }
+        let!(:opportunity) { create :hmis_ce_opportunity, unit: unit, stale: true }
 
         it 'returns opportunity with stale = true' do
           response, result = post_graphql(**variables) { query }

@@ -31,8 +31,9 @@ module Hmis::Ce::Match
     self.table_name = 'ce_match_candidate_pools'
     has_one :change_marker, as: :trackable, class_name: 'Hmis::Ce::ChangeMarker', dependent: :destroy
     has_many :candidates, class_name: 'Hmis::Ce::Match::Candidate', foreign_key: :candidate_pool_id, dependent: :destroy
-    has_many :opportunities, class_name: 'Hmis::Ce::Opportunity', dependent: :restrict_with_exception
     has_many :unit_groups, class_name: 'Hmis::UnitGroup', foreign_key: :candidate_pool_id, dependent: :restrict_with_exception
+    has_many :units, through: :unit_groups, class_name: 'Hmis::Unit'
+    has_many :opportunities, through: :unit_groups, class_name: 'Hmis::Ce::Opportunity'
     has_many :ce_match_candidate_events, class_name: 'Hmis::Ce::Match::CandidateEvent', foreign_key: :candidate_pool_id, dependent: :destroy
 
     attr_readonly :requirement_expression, :priority_expression
@@ -54,10 +55,10 @@ module Hmis::Ce::Match
     #   - note: candidate pools tied to unit groups are maintained to ensure they are up-to-date even if there are no vacancies at the moment
     scope :active_for_maintenance, -> {
       # Pool should be maintained if there are any open or locked Opportunities that reference it
-      ids_through_opportunities = referenced_by_opportunities_with_status(status: ['open', 'locked']).select(:id)
+      # ids_through_opportunities = referenced_by_opportunities_with_status(status: ['open', 'locked']).select(:id)
       # Pool should be maintained if there are any UnitGroups that reference it
       ids_through_unit_groups = referenced_by_unit_groups.select(:id)
-      where(id: (ids_through_opportunities + ids_through_unit_groups).sort.uniq)
+      where(id: ids_through_unit_groups.sort.uniq)
     }
 
     # Returns candidate pools that represent current or future referral opportunities for clients.
@@ -73,35 +74,26 @@ module Hmis::Ce::Match
     #     clients shouldn't be considered eligible for that pool for the purposes of user-facing features.
     scope :active_for_current_eligibility, -> {
       # Pool reflects current eligibility if it is referenced by any open opportunities (different logic from active_for_maintenance)
-      ids_through_opportunities = referenced_by_opportunities_with_status(status: 'open').select(:id)
+      # ids_through_opportunities = referenced_by_opportunities_with_status(status: 'open').select(:id)
       # Pool reflects current eligibility if there are any UnitGroups that reference it (same logic as active_for_maintenance)
       ids_through_unit_groups = referenced_by_unit_groups.select(:id)
-      where(id: (ids_through_opportunities + ids_through_unit_groups).sort.uniq)
+      where(id: ids_through_unit_groups.sort.uniq)
     }
 
     # Helper scope - Candidate pools that are referenced by unit groups with CE waitlists enabled.
     scope :referenced_by_unit_groups, -> {
       joins(:unit_groups).merge(Hmis::UnitGroup.with_ce_waitlists_enabled).distinct
     }
-    # Helper scope - Candidate pools that are referenced by opportunities with the specified status.
-    scope :referenced_by_opportunities_with_status, ->(status:) {
-      joins(:opportunities).merge(Hmis::Ce::Opportunity.where(status: status)).distinct
-    }
+    # # Helper scope - Candidate pools that are referenced by opportunities with the specified status.
+    # scope :referenced_by_opportunities_with_status, ->(status:) {
+    #   joins(:opportunities).merge(Hmis::Ce::Opportunity.where(status: status)).distinct
+    # }
 
-    # orphan pools can be safely deleted after a period if inactivity.
-    # currently we consider a pool orphaned if it is not tied to any opportunities or unit groups.
-    #
-    # Note this could be expanded to allow deleting additional pools if needed, including:
-    # 1) Pools that are exclusively tied to closed opportunities. (Would require modification to opportunities relation :restrict_with_exception).
-    # 2) Pools that are tied to Unit Groups that are no longer configured to have waitlists enabled (see Hmis::Hud::Project.with_ce_waitlists_enabled)
+    # Orphan pools can be safely deleted after a period of inactivity.
+    # A pool is orphaned if it is not referenced by any unit group.
+    # (Opportunity no longer stores candidate_pool_id; pool is derived from unit → unit_group.)
     scope :orphaned, -> {
-      referenced_ids = [
-        ::Hmis::Ce::Opportunity,
-        ::Hmis::UnitGroup,
-      ].flat_map do |scope|
-        scope.where.not(candidate_pool_id: nil).distinct.pluck(:candidate_pool_id)
-      end
-
+      referenced_ids = ::Hmis::UnitGroup.where.not(candidate_pool_id: nil).distinct.pluck(:candidate_pool_id)
       where.not(id: referenced_ids)
     }
 
@@ -113,7 +105,9 @@ module Hmis::Ce::Match
     end
 
     def active_for_maintenance?
-      ::Hmis::Ce::Opportunity.active.exists?(candidate_pool_id: id) || Hmis::UnitGroup.with_ce_waitlists_enabled.exists?(candidate_pool_id: id)
+      # Pool is maintained if any unit group referencing it has an active opportunity, or if any unit group with CE waitlists references it
+      unit_groups.joins(units: :opportunities).merge(Hmis::Ce::Opportunity.active).exists? ||
+        unit_groups.merge(Hmis::UnitGroup.with_ce_waitlists_enabled).exists?
     end
 
     def warehouse_clients
@@ -171,12 +165,7 @@ module Hmis::Ce::Match
     protected
 
     def nullify_deleted_associations
-      [
-        Hmis::Ce::Opportunity,
-        Hmis::UnitGroup,
-      ].each do |model|
-        model.only_deleted.where(candidate_pool_id: id).update_all(candidate_pool_id: nil)
-      end
+      Hmis::UnitGroup.only_deleted.where(candidate_pool_id: id).update_all(candidate_pool_id: nil)
     end
   end
 end

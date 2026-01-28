@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Hmis::Ce
-  class OpportunityRefresher
+  class OpportunityRefresher # don't need this anymore
     # Close stale opportunities and create fresh ones with updated CE Match Rules
     #
     # @param candidate_pool_ids [Array<Integer>, nil] Optional array of candidate pool IDs to filter by.

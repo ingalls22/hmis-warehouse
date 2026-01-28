@@ -194,7 +194,7 @@ RSpec.describe Hmis::Unit, type: :model do
       expect(opportunity.name).to include("Unit #{unit.id}")
       expect(opportunity.name).to include(unit_type.description)
 
-      expect(opportunity.candidate_pool_id).to be_nil
+      expect(opportunity.candidate_pool).to be_nil
       expect(opportunity.assignment_rules).to eq([])
     end
 
@@ -212,9 +212,9 @@ RSpec.describe Hmis::Unit, type: :model do
         it 'returns an unsaved opportunity' do
           opportunity = unit.build_ce_opportunity
 
-          # Sets candidate pool
-          expect(opportunity.candidate_pool_id).to eq(unit_group.candidate_pool_id)
-          expect(opportunity.candidate_pool_id).not_to be_nil
+          # Candidate pool is derived from unit → unit_group (not stored on opportunity)
+          expect(opportunity.candidate_pool).to eq(unit_group.candidate_pool)
+          expect(opportunity.candidate_pool).not_to be_nil
 
           # Sets assignment rules
           expect(opportunity.assignment_rules).to be_an(Array)
@@ -227,9 +227,9 @@ RSpec.describe Hmis::Unit, type: :model do
       context 'and unit group does not have candidate pool' do
         # Example scenarios: project only accepts direct referrals, or candidate pool processing hasn't finished yet
 
-        it 'does not set the candidate pool id, but stores the rules on the opportunity' do
+        it 'does not set the candidate pool (unit group has none), but stores the rules on the opportunity' do
           opportunity = unit.build_ce_opportunity
-          expect(opportunity.candidate_pool_id).to be_nil
+          expect(opportunity.candidate_pool).to be_nil
           expect(opportunity.assignment_rules.length).to eq(2)
           rule_ids = opportunity.assignment_rules.map { |r| r['id'] }
           expect(rule_ids).to contain_exactly(eligibility_rule.id, priority_rule.id)
