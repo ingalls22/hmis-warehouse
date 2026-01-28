@@ -169,7 +169,7 @@ RSpec.describe Hmis::Ce::Match::CandidatePoolBuilder do
       let!(:closed_project) { create(:hmis_hud_project, organization: organization, operating_end_date: 1.day.ago) }
       let!(:ce_project_config) { create(:hmis_project_ce_config, supports_waitlist_referrals: true, project: closed_project) }
       let!(:unit) { create(:hmis_unit, project: closed_project) }
-      let!(:opportunity) { create(:hmis_ce_opportunity, candidate_pool: nil, unit: unit) }
+      let!(:opportunity) { create(:hmis_ce_opportunity, unit: unit) }
       let(:unit_group) { unit.unit_group }
 
       before do
