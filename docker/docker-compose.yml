@@ -164,8 +164,8 @@ services:
       - traefik.http.middlewares.op_https.redirectscheme.scheme=https
       - traefik.http.routers.op.middlewares=op_https
     ports:
-      - "3000"
-      - "9394"
+      - "3000:3000"
+      - "9394:9394"
     expose:
       - "3000"
       - "9394"
@@ -263,7 +263,7 @@ services:
   # See config/storage.yml for setup
   minio:
     container_name: s3
-    image: minio/minio
+    image: minio/minio:RELEASE.2023-03-20T20-16-18Z
     volumes:
       - ./dev/minio/data:/data
       - ./dev/minio/certs:/certs
